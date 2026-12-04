@@ -32,19 +32,20 @@ impl WebFetcher {
             Err(error) => Err(error).with_context(|| format!("GET {url}")),
         }
     }
+}
 
-    pub fn minecraft_versions(&self) -> Result<Vec<String>> {
-        #[derive(Deserialize)]
-        struct Manifest {
-            versions: Vec<Version>,
-        }
-        #[derive(Deserialize)]
-        struct Version {
-            id: String,
-        }
-        let body = self.get("https://piston-meta.mojang.com/mc/game/version_manifest_v2.json")?
-            .context("version manifest not found")?;
-        let manifest: Manifest = serde_json::from_str(&body)?;
-        Ok(manifest.versions.into_iter().map(|v| v.id).collect())
+pub fn fetch_minecraft_versions(fetcher: &WebFetcher) -> Result<Vec<String>> {
+    #[derive(Deserialize)]
+    struct Manifest {
+        versions: Vec<Version>,
     }
+    #[derive(Deserialize)]
+    struct Version {
+        id: String,
+    }
+
+    let body = fetcher.get("https://piston-meta.mojang.com/mc/game/version_manifest_v2.json")?
+        .context("version manifest not found")?;
+    let manifest: Manifest = serde_json::from_str(&body)?;
+    Ok(manifest.versions.into_iter().map(|v| v.id).collect())
 }
