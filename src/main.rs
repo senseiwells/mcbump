@@ -17,7 +17,7 @@ use rayon::prelude::*;
 use crate::catalog::{find_catalog, CatalogVersion, VersionCatalog, VersionCatalogFile, Library, Plugin};
 use crate::errors::{AppError, UserError};
 use crate::fetcher::{fetch_minecraft_versions, WebFetcher};
-use crate::libraries::{FABRIC_KOTLIN_MODULE, KOTLIN_KEY, MINECRAFT_MODULE};
+use crate::libraries::{parse_library_version, FABRIC_KOTLIN_MODULE, KOTLIN_KEY, MINECRAFT_MODULE};
 use crate::repositories::{find_repositories, Repositories};
 use crate::update::{decide_shared, Conflict, MinecraftTarget, SharedDecision, UncheckedVersion, UpdateResult, UserKind, VersionUser, VersionBump};
 
@@ -133,9 +133,9 @@ fn run(args: &Args) -> ExitCode {
     }
 
     println!(
-        "{} bumps, {} conflicts, {} unchecked, {} pinned, and {} up to date",
-        report.bumps.len(), report.conflicts.len(), report.unchecked.len(),
-        report.pinned.len(), report.up_to_date.len()
+        "{} bumps, {} up to date, {} pinned, {} unchecked, and {} conflicts",
+        report.bumps.len(), report.up_to_date.len(), report.pinned.len(),
+        report.unchecked.len(), report.conflicts.len()
     );
 
     ExitCode::SUCCESS
@@ -170,7 +170,7 @@ fn bump(args: &Args, dir: &Path, fetcher: &WebFetcher, known: &[String]) -> Resu
             .filter(|(_, library): &(&_, &Library)| is_searched(&library.version))
             .filter_map(|(name, library): (&String, &Library)| {
                 let rawver = catalog.resolve(&library.version)?;
-                let semver = lenient_semver::parse(rawver).ok();
+                let semver = parse_library_version(&library.module, rawver);
                 let target = MinecraftTarget::from(&library.module, &semver, rawver, &target_version, known);
                 let result = repositories.search_for_library_updates(fetcher, &library.module, &semver, target);
                 Some((name.clone(), result))
@@ -189,8 +189,10 @@ fn bump(args: &Args, dir: &Path, fetcher: &WebFetcher, known: &[String]) -> Resu
     let mut pinned: Vec<String> = catalog.pinned_versions.iter().cloned().collect();
     pinned.sort();
 
-    let libraries = library_results.iter().map(|(name, result)| ((UserKind::Library, name.as_str()), result));
-    let plugins = plugin_results.iter().map(|(name, result)| ((UserKind::Plugin, name.as_str()), result));
+    let libraries = library_results.iter()
+        .map(|(name, result)| ((UserKind::Library, name.as_str()), result));
+    let plugins = plugin_results.iter()
+        .map(|(name, result)| ((UserKind::Plugin, name.as_str()), result));
     let by_user: HashMap<(UserKind, &str), &UpdateResult> = libraries.chain(plugins).collect();
     let plan = plan_changes(catalog, &by_user, &target_version);
     let (changes, failed_changes) = apply_changes(&mut catalog_file, plan.bumps, args.dry_run)?;

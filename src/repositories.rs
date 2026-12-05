@@ -11,7 +11,7 @@ use serde::Deserialize;
 use crate::catalog::VersionCatalog;
 use crate::errors::AppError;
 use crate::fetcher::WebFetcher;
-use crate::libraries::{extract_library_minecraft_version, extract_minecraft_version};
+use crate::libraries::{extract_library_minecraft_version, extract_minecraft_version, parse_library_version};
 use crate::update::{MinecraftTarget, UpdateResult};
 use crate::utils::{find_blocks, strip_comments};
 
@@ -98,7 +98,7 @@ impl Repositories {
             .flat_map(|metadata| metadata.versioning.version_list.entries)
             .collect();
         let mut parsed: Vec<(Version, String)> = raw_versions.into_iter()
-            .filter_map(|raw| lenient_semver::parse(&raw).ok().map(|v| (v, raw)))
+            .filter_map(|raw| parse_library_version(&module, &raw).map(|v| (v, raw)))
             .collect();
         parsed.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.cmp(&a.1)));
 

@@ -32,3 +32,15 @@ pub fn extract_library_minecraft_version<'a>(
     }
     extract_minecraft_version(&version.build)
 }
+
+pub fn parse_library_version(module: &str, raw_version: &str) -> Option<Version> {
+    // More edge cases :)
+    if module == "maven.modrinth:simple-voice-chat" {
+        if !raw_version.starts_with("fabric-") {
+            return None
+        }
+        return lenient_semver::parse(&raw_version.replace("fabric-", "")).ok()
+    }
+
+    lenient_semver::parse(raw_version).ok()
+}

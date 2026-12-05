@@ -1,19 +1,29 @@
 [versions]
-minecraft           = "26.4-pre-1"
+minecraft           = "26.3"
 java                = "25"
 kotlin              = "2.4.20"
 fabric-loader       = "0.20.1"
-fabric-api          = "0.167.1+26.4"
+fabric-api          = "0.169.0+26.3"
 server-translations = "3.2.0+26.3"
 
 fabric-kotlin       = "1.14.2+kotlin.2.4.21"
 replay-studio       = "a2e312635c"
 molang-compiler     = "3.1.1.19"
+simple-config       = "1.0.1"
+placeholder         = "3.2.0+26.3"
+predicate           = "0.10.0+26.3"
+map-canvas          = "0.9.0+26.2"
+casual-database     = "0.3.2"
+mod-menu            = "21.0.0-beta.1"
+keybinds            = "0.6.2+26.3"
+yacl                = "3.9.6+26.3-fabric"
+dev-auth            = "1.2.2"
 
 # Compatibility
 carpet        = "26.3"
 c2me          = "0.4.2-alpha.0.87+26.3"
 polymer       = "0.18.2+26.3"
+puppets       = "2.1.0+26.3"
 sgui          = "2.2.0+26.3"
 voicechat     = "fabric-2.6.24+26.3"
 voicechat-api = "2.6.24"
@@ -27,11 +37,12 @@ junit       = "5.14.4" # mcbump:ignore
 joystick = "1.0.5"
 
 # Plugins
-fabric-loom = "1.19-SNAPSHOT"
+fabric-loom = "1.18-SNAPSHOT"
 spotless    = "8.10.2"
 shadow      = "9.6.1"
 explosion   = "0.3.2"
 lens        = "1.0.1"
+mod-publish = "2.2.0"
 
 [libraries]
 minecraft              = { module = "com.mojang:minecraft"                 , version.ref = "minecraft" }
@@ -41,11 +52,21 @@ fabric-kotlin          = { module = "net.fabricmc:fabric-language-kotlin"  , ver
 server-translations    = { module = "xyz.nucleoid:server-translations-api" , version.ref = "server-translations" }
 replay-studio          = { module = "com.github.ReplayMod:ReplayStudio"    , version.ref = "replay-studio" }
 molang-compiler        = { module = "gg.moonflower:molang-compiler"        , version.ref = "molang-compiler" }
+simple-config          = { module = "me.senseiwells:simple-config-library" , version.ref = "simple-config" }
+placeholder            = { module = "eu.pb4:placeholder-api"               , version.ref = "placeholder" }
+predicate              = { module = "eu.pb4:predicate-api"                 , version.ref = "predicate" }
+map-canvas             = { module = "eu.pb4:map-canvas-api"                , version.ref = "map-canvas" }
+casual-database        = { module = "net.casualchampionships:casual-database-core", version.ref = "casual-database" }
+mod-menu               = { module = "com.terraformersmc:modmenu"           , version.ref = "mod-menu" }
+keybinds               = { module = "me.senseiwells:simple-keybinding-library", version.ref = "keybinds" }
+yacl                   = { module = "dev.isxander:yet-another-config-lib"  , version.ref = "yacl" }
+dev-auth               = { module = "me.djtheredstoner:DevAuth-fabric"     , version.ref = "dev-auth" }
 
 # Compatibility
 carpet        = { module = "carpet:fabric-carpet"                , version.ref = "carpet" }
 c2me          = { module = "maven.modrinth:c2me-fabric"          , version.ref = "c2me" }
 polymer-core  = { module = "eu.pb4:polymer-core"                 , version.ref = "polymer" }
+puppets       = { module = "me.senseiwells:puppet-players"       , version.ref = "puppets" }
 sgui          = { module = "eu.pb4:sgui"                         , version.ref = "sgui" }
 voicechat     = { module = "maven.modrinth:simple-voice-chat"    , version.ref = "voicechat" }
 voicechat-api = { module = "de.maxhenkel.voicechat:voicechat-api", version.ref = "voicechat-api" }
@@ -64,3 +85,5 @@ spotless             = { id = "com.diffplug.spotless"                    , versi
 shadow               = { id = "com.gradleup.shadow"                      , version.ref = "shadow" }
 explosion            = { id = "lol.bai.explosion"                        , version.ref = "explosion"}
 lens                 = { id = "net.casualchampionships.lens"             , version.ref = "lens" }
+mod-publish          = { id = "me.modmuss50.mod-publish-plugin"          , version.ref = "mod-publish" }
+joystick             = { id = "net.casualchampionships.joystick"         , version.ref = "joystick" }

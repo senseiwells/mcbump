@@ -10,5 +10,8 @@ repositories {
     maven("https://maven.maxhenkel.de/repository/public")
     maven("https://maven4.bai.lol")
     maven("https://maven.blamejared.com")
+    maven("https://maven.terraformersmc.com/")
+    maven("https://maven.isxander.dev/releases")
+    maven("https://pkgs.dev.azure.com/djtheredstoner/DevAuth/_packaging/public/maven/v1")
     mavenCentral()
 }
