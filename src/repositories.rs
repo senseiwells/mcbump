@@ -28,8 +28,8 @@ static HTTP_REGEX: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"["'](https?:
 
 #[derive(Debug)]
 pub struct Repositories {
-    libs: HashSet<String>,
-    plugins: HashSet<String>
+    pub libs: HashSet<String>,
+    pub plugins: HashSet<String>
 }
 
 #[derive(Deserialize)]

@@ -51,8 +51,6 @@ struct BumpReport {
     catalog_path: PathBuf,
     target_version: String,
     repositories: Repositories,
-    library_results: Vec<(String, UpdateResult)>,
-    plugin_results: Vec<(String, UpdateResult)>,
     bumps: Vec<VersionBump>,
     failed_changes: Vec<VersionBump>,
     conflicts: Vec<Conflict>,
@@ -87,9 +85,22 @@ fn run(args: &Args) -> ExitCode {
     };
 
     println!("Target Minecraft version: {}", style::bold(&style::cyan(report.target_version.as_str())));
+
+    if args.verbose {
+        let mut libs = report.repositories.libs.iter().cloned().collect::<Vec<_>>();
+        libs.sort();
+        let mut plugins = report.repositories.plugins.iter().cloned().collect::<Vec<_>>();
+        plugins.sort();
+        println!(
+            "Searching for libraries at {{{}}}, and plugins at {{{}}}",
+            libs.join(", "), plugins.join(", ")
+        );
+        println!();
+    }
+
     println!("Bumping {}", style::bold(&report.catalog_path.display().to_string()));
     if args.dry_run {
-        println!("{}", style::dim("Dry run - no changes will be written"))
+        println!("{}", style::dim("Dry run: no changes will be written"))
     }
 
     let current = |key: &str| report.versions.get(key).map_or("", String::as_str);
@@ -120,6 +131,12 @@ fn run(args: &Args) -> ExitCode {
     for (key, version, status) in &rows {
         println!("  {key:key_width$}  {}  {status}", style::dim(&format!("{version:version_width$}")));
     }
+
+    println!(
+        "{} bumps, {} conflicts, {} unchecked, {} pinned, and {} up to date",
+        report.bumps.len(), report.conflicts.len(), report.unchecked.len(),
+        report.pinned.len(), report.up_to_date.len()
+    );
 
     ExitCode::SUCCESS
 }
@@ -182,8 +199,6 @@ fn bump(args: &Args, dir: &Path, fetcher: &WebFetcher, known: &[String]) -> Resu
         catalog_path: catalog_file.path,
         target_version,
         repositories,
-        library_results,
-        plugin_results,
         bumps: changes,
         failed_changes,
         conflicts: plan.conflicts,
