@@ -10,6 +10,7 @@ use serde::Deserialize;
 use crate::catalog::VersionCatalog;
 use crate::errors::AppError;
 use crate::fetcher::WebFetcher;
+use crate::libraries::{extract_library_minecraft_version, extract_minecraft_version};
 use crate::update::{MinecraftTarget, UpdateResult};
 use crate::utils::{find_blocks, strip_comments};
 
@@ -83,6 +84,7 @@ impl Repositories {
         target: MinecraftTarget
     ) -> UpdateResult {
         let path = format!("{}/{artifact}", group.replace('.', "/"));
+        let module = format!("{group}:{artifact}");
 
         // TODO: This is pretty slow atm
         //   - We can parallelize it
@@ -105,13 +107,14 @@ impl Repositories {
                     }
                 }
 
-                if let MinecraftTarget::Version(ref target_mc_ver) = target {
-                    let sanitized = MinecraftTarget::sanitize(&version.build);
+                if let MinecraftTarget::Version(ref target_mc_version) = target {
+                    let sanitized = extract_library_minecraft_version(&module, &version, &raw);
                     if sanitized.is_none() {
                         result = result.or(UpdateResult::PotentialUpdate(version, raw));
                         continue
                     }
-                    if &sanitized.unwrap() != target_mc_ver {
+                    
+                    if !MinecraftTarget::is_loosely_compatible(sanitized.unwrap(), target_mc_version) {
                         continue
                     }
                 }

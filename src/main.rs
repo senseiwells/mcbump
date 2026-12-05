@@ -5,6 +5,7 @@ mod catalog;
 mod utils;
 mod errors;
 mod update;
+mod libraries;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -14,6 +15,7 @@ use clap::Parser;
 use crate::catalog::{find_catalog};
 use crate::errors::{AppError, UserError};
 use crate::fetcher::{fetch_minecraft_versions, WebFetcher};
+use crate::libraries::MINECRAFT_MODULE;
 use crate::repositories::find_repositories;
 use crate::update::MinecraftTarget;
 
@@ -72,6 +74,10 @@ fn bump(args: &Args, dir: &Path, fetcher: &WebFetcher, known: &[String]) -> Resu
 
     for (name, library) in catalog_file.data.libraries.iter() {
         let module = &library.module;
+        if module == MINECRAFT_MODULE {
+            continue
+        }
+
         let Some(version) = catalog_file.data.resolve(&library.version) else { continue };
         let semver = lenient_semver::parse(version).ok();
         let target = MinecraftTarget::from(&semver, &target_version, known);

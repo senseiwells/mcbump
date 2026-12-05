@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Result, Context};
 use serde::Deserialize;
 use crate::errors::{AppError, UserError};
+use crate::libraries::MINECRAFT_MODULE;
 
 const VERSION_CATALOG: &str = "libs.versions.toml";
 
@@ -58,7 +59,7 @@ impl VersionCatalog {
             return Some(version)
         }
         let library = self.libraries.get("minecraft").or_else(|| {
-            self.libraries.values().find(|library| library.module == "com.mojang:minecraft")
+            self.libraries.values().find(|library| library.module == MINECRAFT_MODULE)
         });
         library.map(|lib| self.resolve(&lib.version)).flatten()
     }

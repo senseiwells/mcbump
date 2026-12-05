@@ -1,0 +1,28 @@
+use std::sync::LazyLock;
+use regex::Regex;
+use semver::Version;
+
+const MINECRAFT_VERSION_REGEX: LazyLock<Regex> = LazyLock::new(|| {
+    return Regex::new(r#"(\d+\.\d+)(\.\d+)?(?:-(pre|rc|snapshot)-?(\d+))?"#).unwrap()
+});
+
+pub const MINECRAFT_MODULE: &str = "com.mojang:minecraft";
+
+pub fn extract_minecraft_version(raw: &str) -> Option<&str> {
+    MINECRAFT_VERSION_REGEX.find(raw).map(|m| m.as_str())
+}
+
+pub fn extract_library_minecraft_version<'a>(
+    module: &str,
+    version: &'a Version,
+    raw_version: &'a str
+) -> Option<&'a str> {
+    // We implement all the funky edge cases that we care about here
+    if module == "com.github.gnembon:fabric-carpet" {
+        if version.major >= 26 {
+            // Carpet just follows Minecraft's versioning scheme >=26.1
+            return Some(raw_version)
+        }
+    }
+    extract_minecraft_version(&version.build)
+}
