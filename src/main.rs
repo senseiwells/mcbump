@@ -21,17 +21,24 @@ use crate::libraries::{parse_library_version, FABRIC_KOTLIN_MODULE, KOTLIN_KEY, 
 use crate::repositories::{find_repositories, Repositories};
 use crate::update::{decide_shared, Conflict, MinecraftTarget, SharedDecision, UncheckedVersion, UpdateResult, UserKind, VersionUser, VersionBump};
 
+/// Automatically bump dependencies for your Minecraft projects!
 #[derive(Parser, Debug)]
 #[command(version, about, long_about = None)]
 struct Args {
+    /// The target Minecraft version, use "latest" for the latest version,
+    /// any valid Minecraft version (e.g. "26.4"), or leave blank to use the
+    /// project's current version
     minecraft: Option<String>,
 
+    /// The directory of your Minecraft project, defaults to the working directory
     #[arg(short, long)]
     dir: Option<PathBuf>,
 
+    /// Whether to do a dry run, dry runs do not write to disk
     #[arg(short = 'n', long, visible_alias = "check")]
     dry_run: bool,
 
+    /// Outputs additional logs
     #[arg(short, long)]
     verbose: bool,
 }
