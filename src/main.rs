@@ -7,18 +7,20 @@ mod errors;
 mod update;
 mod libraries;
 
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use anyhow::{Result, Context};
 use clap::Parser;
 use rayon::prelude::*;
-use crate::catalog::{find_catalog, Library};
+use semver::Version;
+use crate::catalog::{find_catalog, CatalogVersion, VersionCatalog, VersionCatalogFile};
 use crate::errors::{AppError, UserError};
 use crate::fetcher::{fetch_minecraft_versions, WebFetcher};
 use crate::libraries::MINECRAFT_MODULE;
-use crate::repositories::find_repositories;
-use crate::update::{MinecraftTarget, UpdateResult};
+use crate::repositories::{find_repositories, Repositories};
+use crate::update::{decide_shared, Conflict, MinecraftTarget, SharedDecision, UpdateResult, UserKind, VersionBump, VersionUser};
 
 #[derive(Parser, Debug)]
 #[command(version, about, long_about = None)]
@@ -38,24 +40,50 @@ struct Args {
 fn main() -> ExitCode {
     let args: Args = Args::parse();
     println!("args: {:?}", args);
-    run(&args);
-    ExitCode::SUCCESS
+    run(&args)
 }
 
-fn run(args: &Args) {
+struct BumpReport {
+    catalog_path: PathBuf,
+    target_version: String,
+    repositories: Repositories,
+    library_results: Vec<(String, UpdateResult)>,
+    plugin_results: Vec<(String, UpdateResult)>,
+    bumps: Vec<VersionBump>,
+    failed_changes: Vec<VersionBump>,
+    conflicts: Vec<Conflict>,
+}
+
+struct BumpPlan {
+    bumps: Vec<VersionBump>,
+    conflicts: Vec<Conflict>,
+}
+
+fn run(args: &Args) -> ExitCode {
     let fetcher = WebFetcher::new();
 
     let dir = args.dir.clone().unwrap_or_else(|| PathBuf::from("."));
     let known = fetch_minecraft_versions(&fetcher).unwrap_or_else(|error| {
-        eprintln!("{} couldn't fetch Minecraft versions: {error:#}\n", style::yellow("warning: "));
+        eprintln!("{} couldn't fetch Minecraft versions: {error:#}\n", style::yellow("warning:"));
         Vec::new()
     });
 
-    let result = bump(args, dir.as_path(), &fetcher, &known);
+    let report = match bump(args, dir.as_path(), &fetcher, &known) {
+        Ok(report) => report,
+        Err(error) => {
+            eprintln!("{} {error:#}", style::red("error:"));
+            return ExitCode::FAILURE
+        }
+    };
+
+    println!("Target Minecraft version: {}", report.target_version);
+
+
+    ExitCode::SUCCESS
 }
 
-fn bump(args: &Args, dir: &Path, fetcher: &WebFetcher, known: &[String]) -> Result<(), AppError> {
-    let catalog_file = find_catalog(dir)?;
+fn bump(args: &Args, dir: &Path, fetcher: &WebFetcher, known: &[String]) -> Result<BumpReport, AppError> {
+    let mut catalog_file = find_catalog(dir)?;
     let repositories = find_repositories(dir, &catalog_file.data)?;
 
     let target_version = match args.minecraft.as_ref().map(|v| v.as_str()) {
@@ -70,23 +98,98 @@ fn bump(args: &Args, dir: &Path, fetcher: &WebFetcher, known: &[String]) -> Resu
             .ok_or_else(|| UserError::InvalidFile(catalog_file.path.clone(), "unable to find minecraft version".into()))?
     };
 
-    println!("Target version {:?}", target_version);
-    println!("Repositories {:?}", repositories);
+    let catalog = &catalog_file.data;
+    let search_input = |version: &CatalogVersion| -> Option<(Option<Version>, MinecraftTarget)> {
+        if catalog.is_pinned(version) {
+            return None
+        }
+        let semver = lenient_semver::parse(catalog.resolve(version)?).ok();
+        let target = MinecraftTarget::from(&semver, &target_version, known);
+        Some((semver, target))
+    };
 
-    let results: Vec<(&String, UpdateResult)> = catalog_file.data.libraries.par_iter()
-        .filter(|(_, library): &(_, &Library)| library.module != MINECRAFT_MODULE)
-        .filter(|(_, library): &(_, &Library)| !catalog_file.data.is_pinned(&library.version))
-        .filter_map(|(name, library): (&String, &Library)| {
-            let version = catalog_file.data.resolve(&library.version)?;
-            let semver = lenient_semver::parse(version).ok();
-            let target = MinecraftTarget::from(&semver, &target_version, known);
-            let result = repositories.search_for_library_updates(fetcher, &library.module, &semver, target);
-            Some((name, result))
-        })
-        .collect();
+    let (library_results, plugin_results): (Vec<_>, Vec<_>) = rayon::join(
+        || catalog.libraries.par_iter()
+            .filter(|(_, library)| library.module != MINECRAFT_MODULE)
+            .filter_map(|(name, library)| {
+                let (semver, target) = search_input(&library.version)?;
+                let result = repositories.search_for_library_updates(fetcher, &library.module, &semver, target);
+                Some((name.clone(), result))
+            })
+            .collect(),
+        || catalog.plugins.par_iter()
+            .filter_map(|(name, plugin)| {
+                let (semver, target) = search_input(&plugin.version)?;
+                let result = repositories.search_for_plugin_updates(fetcher, &plugin.id, &semver, target);
+                Some((name.clone(), result))
+            })
+            .collect(),
+    );
 
-    for (name, result) in results {
-        println!("Update result for {name}, {:?}", result)
+    let libraries = library_results.iter().map(|(name, result)| ((UserKind::Library, name.as_str()), result));
+    let plugins = plugin_results.iter().map(|(name, result)| ((UserKind::Plugin, name.as_str()), result));
+    let by_user: HashMap<(UserKind, &str), &UpdateResult> = libraries.chain(plugins).collect();
+    let plan = plan_changes(catalog, &by_user);
+    let (changes, failed_changes) = apply_changes(&mut catalog_file, plan.bumps, args.dry_run)?;
+
+    Ok(BumpReport {
+        catalog_path: catalog_file.path,
+        target_version,
+        repositories,
+        library_results,
+        plugin_results,
+        bumps: changes,
+        failed_changes,
+        conflicts: plan.conflicts,
+    })
+}
+
+fn plan_changes(catalog: &VersionCatalog, results: &HashMap<(UserKind, &str), &UpdateResult>) -> BumpPlan {
+    let libraries = catalog.libraries.iter()
+        .map(|(name, library)| (UserKind::Library, name, &library.version));
+    let plugins = catalog.plugins.iter()
+        .map(|(name, plugin)| (UserKind::Plugin, name, &plugin.version));
+
+    let mut users: BTreeMap<&str, Vec<VersionUser>> = BTreeMap::new();
+    for (kind, name, version) in libraries.chain(plugins) {
+        let Some(key) = version.reference() else { continue };
+        if catalog.is_pinned(version) {
+            continue
+        }
+        users.entry(key).or_default().push(VersionUser {
+            name: name.clone(),
+            kind,
+            result: results.get(&(kind, name.as_str())).map(|result| (*result).clone()),
+        });
     }
-    Ok(())
+
+    let mut plan = BumpPlan { bumps: Vec::new(), conflicts: Vec::new() };
+    for (key, entries) in users {
+        let entry_results: Vec<_> = entries.iter().map(|user| user.result.as_ref()).collect();
+        match decide_shared(&entry_results) {
+            SharedDecision::Unchanged => {}
+            SharedDecision::Bump(to) => {
+                let Some(from) = catalog.versions.get(key) else { continue };
+                plan.bumps.push(VersionBump::new(key.to_string(), from.clone(), to));
+            }
+            SharedDecision::Conflict => {
+                plan.conflicts.push(Conflict { key: key.to_string(), users: entries });
+            }
+        }
+    }
+    plan
+}
+
+fn apply_changes(
+    catalog_file: &mut VersionCatalogFile,
+    changes: Vec<VersionBump>,
+    dry_run: bool
+) -> Result<(Vec<VersionBump>, Vec<VersionBump>)> {
+    let (applied, failed): (Vec<_>, Vec<_>) = changes.into_iter()
+        .partition(|change| catalog_file.set_version(&change.key, &change.to));
+
+    if !dry_run && !applied.is_empty() {
+        catalog_file.save()?;
+    }
+    Ok((applied, failed))
 }

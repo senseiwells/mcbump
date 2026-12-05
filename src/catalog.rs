@@ -12,8 +12,8 @@ const IGNORE_MARKER: &str = "mcbump:ignore";
 
 pub struct VersionCatalogFile {
     pub path: PathBuf,
-    pub raw: String,
-    pub data: VersionCatalog
+    pub data: VersionCatalog,
+    pub document: DocumentMut,
 }
 
 #[derive(Debug, Deserialize)]
@@ -48,15 +48,22 @@ pub enum CatalogVersion {
         #[serde(rename = "ref")]
         reference: String,
     },
+    #[allow(dead_code)]
     Literal(String),
 }
 
-impl VersionCatalog {
-    pub fn resolve<'a>(&'a self, version: &'a CatalogVersion) -> Option<&'a str> {
-        match version {
-            CatalogVersion::Literal(v) => Some(v),
-            CatalogVersion::Ref { reference } => self.versions.get(reference).map(String::as_str),
+impl CatalogVersion {
+    pub fn reference(&self) -> Option<&str> {
+        match self {
+            CatalogVersion::Ref { reference } => Some(reference),
+            CatalogVersion::Literal(_) => None,
         }
+    }
+}
+
+impl VersionCatalog {
+    pub fn resolve(&self, version: &CatalogVersion) -> Option<&str> {
+        self.versions.get(version.reference()?).map(String::as_str)
     }
 
     pub fn resolve_minecraft_version(&self) -> Option<&str> {
@@ -66,14 +73,11 @@ impl VersionCatalog {
         let library = self.libraries.get("minecraft").or_else(|| {
             self.libraries.values().find(|library| library.module == MINECRAFT_MODULE)
         });
-        library.map(|lib| self.resolve(&lib.version)).flatten()
+        library.and_then(|lib| self.resolve(&lib.version))
     }
 
     pub fn is_pinned(&self, version: &CatalogVersion) -> bool {
-        match version {
-            CatalogVersion::Ref { reference } => self.pinned_versions.contains(reference),
-            CatalogVersion::Literal(_) => false,
-        }
+        version.reference().is_some_and(|key| self.pinned_versions.contains(key))
     }
 
     pub fn contains_library(&self, module: &str) -> bool {
@@ -82,6 +86,26 @@ impl VersionCatalog {
     
     pub fn contains_plugin(&self, id: &str) -> bool {
         self.plugins.values().any(|plugin| plugin.id == id)
+    }
+}
+
+impl VersionCatalogFile {
+    pub fn set_version(&mut self, key: &str, version: &str) -> bool {
+        let item = self.document.get_mut("versions").and_then(|versions| versions.get_mut(key));
+        let Some(Item::Value(old)) = item else { return false };
+        let decor = old.decor().clone();
+        *old = Value::from(version);
+        *old.decor_mut() = decor;
+        true
+    }
+
+    pub fn save(&self) -> Result<()> {
+        let temp = self.path.with_extension("toml.tmp");
+        fs::write(&temp, self.document.to_string())
+            .with_context(|| format!("failed to write {}", temp.display()))?;
+        fs::rename(&temp, &self.path)
+            .with_context(|| format!("failed to replace {}", self.path.display()))?;
+        Ok(())
     }
 }
 
@@ -99,16 +123,17 @@ pub fn find_catalog(dir: &Path) -> Result<VersionCatalogFile, AppError> {
     let content = fs::read_to_string(&current).context("failed to read version catalog")?;
     let mut catalog = toml::from_str::<VersionCatalog>(&content)
         .map_err(|e| UserError::InvalidFile(current.clone(), e.message().to_string()))?;
-    catalog.pinned_versions = find_pinned_versions(&content);
+    let document = content.parse::<DocumentMut>()
+        .map_err(|e| UserError::InvalidFile(current.clone(), e.message().to_string()))?;
+    catalog.pinned_versions = find_pinned_versions(&document);
     Ok(VersionCatalogFile {
         path: current,
-        raw: content,
         data: catalog,
+        document,
     })
 }
 
-fn find_pinned_versions(content: &str) -> HashSet<String> {
-    let Ok(document) = content.parse::<DocumentMut>() else { return HashSet::new() };
+fn find_pinned_versions(document: &DocumentMut) -> HashSet<String> {
     let Some(versions) = document.get("versions").and_then(Item::as_table_like) else {
         return HashSet::new()
     };

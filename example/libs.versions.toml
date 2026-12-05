@@ -21,7 +21,7 @@ vmp           = "0.2.0+beta.7.238+26.3"
 
 # Testing
 reflections = "0.10.2"
-junit       = "5.14.4"
+junit       = "5.14.4" # mcbump:ignore
 
 # Documentation
 joystick = "1.0.5"
@@ -43,7 +43,7 @@ replay-studio          = { module = "com.github.ReplayMod:ReplayStudio"    , ver
 molang-compiler        = { module = "gg.moonflower:molang-compiler"        , version.ref = "molang-compiler" }
 
 # Compatibility
-carpet        = { module = "com.github.gnembon:fabric-carpet"    , version.ref = "carpet" }
+carpet        = { module = "maven.carpet:fabric-carpet"          , version.ref = "carpet" }
 c2me          = { module = "maven.modrinth:c2me-fabric"          , version.ref = "c2me" }
 polymer-core  = { module = "eu.pb4:polymer-core"                 , version.ref = "polymer" }
 sgui          = { module = "eu.pb4:sgui"                         , version.ref = "sgui" }

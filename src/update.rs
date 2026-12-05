@@ -1,17 +1,45 @@
+use std::fmt;
 use semver::{Prerelease, Version};
 use crate::libraries::extract_minecraft_version;
 
+#[derive(Debug)]
 pub enum MinecraftTarget {
     None,
     Version(String)
 }
 
-#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub enum UpdateResult {
     Failed,
     UpToDate,
     PotentialUpdate(Version, String),
     Update(Version, String)
+}
+
+#[derive(Debug)]
+pub struct VersionBump {
+    pub key: String,
+    pub from: String,
+    pub to: String,
+}
+
+#[derive(Debug)]
+pub struct Conflict {
+    pub key: String,
+    pub users: Vec<VersionUser>,
+}
+
+#[derive(Debug)]
+pub struct VersionUser {
+    pub name: String,
+    pub kind: UserKind,
+    pub result: Option<UpdateResult>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum UserKind {
+    Library,
+    Plugin,
 }
 
 impl MinecraftTarget {
@@ -53,5 +81,46 @@ impl MinecraftTarget {
 impl UpdateResult {
     pub fn or(self, other: UpdateResult) -> UpdateResult {
         if self >= other { self } else { other }
+    }
+}
+
+impl VersionBump {
+    pub fn new(key: String, from: String, to: String) -> Self {
+        Self { key, from, to }
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum SharedDecision {
+    Bump(String),
+    Unchanged,
+    Conflict,
+}
+
+pub fn decide_shared(results: &[Option<&UpdateResult>]) -> SharedDecision {
+    let any_update = results.iter().any(|r| matches!(r, Some(UpdateResult::Update(..))));
+    if !any_update {
+        return SharedDecision::Unchanged;
+    }
+
+    let mut agreed: Option<&str> = None;
+    for result in results {
+        let Some(UpdateResult::Update(_, raw)) = result else { return SharedDecision::Conflict };
+        match agreed {
+            Some(previous) if previous != raw => return SharedDecision::Conflict,
+            _ => agreed = Some(raw),
+        }
+    }
+    agreed.map_or(SharedDecision::Unchanged, |a| SharedDecision::Bump(a.to_string()))
+}
+
+impl fmt::Display for UpdateResult {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            UpdateResult::Failed => write!(f, "failed"),
+            UpdateResult::UpToDate => write!(f, "up to date"),
+            UpdateResult::PotentialUpdate(_, raw) => write!(f, "{raw} (unverified)"),
+            UpdateResult::Update(_, raw) => write!(f, "{raw}"),
+        }
     }
 }
