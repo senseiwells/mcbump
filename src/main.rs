@@ -39,7 +39,12 @@ struct Args {
 
 fn main() -> ExitCode {
     let args: Args = Args::parse();
-    println!("args: {:?}", args);
+
+    if (&args).verbose {
+        println!("Running mcbump with args: {:?}", &args);
+        println!()
+    }
+
     run(&args)
 }
 
@@ -78,6 +83,38 @@ fn run(args: &Args) -> ExitCode {
 
     println!("Target Minecraft version: {}", report.target_version);
 
+    for conflict in &report.conflicts {
+        let users: Vec<String> = conflict.users.iter()
+            .map(|user: &VersionUser| {
+                match &user.result {
+                    Some(result) => format!("{user}: {result}"),
+                    None => format!("{user}: not checked"),
+                }
+            })
+            .collect();
+        eprintln!(
+            "{} not bumping {}, conflicts between: {}",
+            style::yellow("warning:"), conflict.key, users.join(", ")
+        );
+    }
+    for change in &report.failed_changes {
+        eprintln!("{} couldn't write {} to {}", style::yellow("warning:"), change.to, change.key);
+    }
+
+    if report.bumps.is_empty() {
+        println!("Everything is up to date");
+        return ExitCode::SUCCESS
+    }
+
+
+    if args.dry_run {
+        println!("Found the following updates for {}", report.catalog_path.display());
+    } else {
+        println!("Bumping the following for {}", report.catalog_path.display());
+    }
+    for change in &report.bumps {
+        println!("  {}  {} -> {}", change.key, style::dim(&change.from), style::green(&change.to));
+    }
 
     ExitCode::SUCCESS
 }

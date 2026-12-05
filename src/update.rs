@@ -1,4 +1,6 @@
 use std::fmt;
+use std::fmt::Formatter;
+use std::fs::write;
 use semver::{Prerelease, Version};
 use crate::libraries::extract_minecraft_version;
 
@@ -115,12 +117,21 @@ pub fn decide_shared(results: &[Option<&UpdateResult>]) -> SharedDecision {
 }
 
 impl fmt::Display for UpdateResult {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         match self {
             UpdateResult::Failed => write!(f, "failed"),
             UpdateResult::UpToDate => write!(f, "up to date"),
             UpdateResult::PotentialUpdate(_, raw) => write!(f, "{raw} (unverified)"),
             UpdateResult::Update(_, raw) => write!(f, "{raw}"),
+        }
+    }
+}
+
+impl fmt::Display for VersionUser {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        match self.kind {
+            UserKind::Library => write!(f, "{}", self.name),
+            UserKind::Plugin => write!(f, "plugin {}", self.name),
         }
     }
 }
