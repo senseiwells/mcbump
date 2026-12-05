@@ -18,10 +18,12 @@ pub fn extract_library_minecraft_version<'a>(
     raw_version: &'a str
 ) -> Option<&'a str> {
     // We implement all the funky edge cases that we care about here
-    if module == "com.github.gnembon:fabric-carpet" {
+    if module == "carpet:fabric-carpet" {
         if version.major >= 26 {
             // Carpet just follows Minecraft's versioning scheme >=26.1
-            return Some(raw_version)
+            let version = raw_version.split('-').next().unwrap_or(raw_version)
+                .split('+').next().unwrap_or(raw_version);
+            return Some(version)
         }
     }
     extract_minecraft_version(&version.build)

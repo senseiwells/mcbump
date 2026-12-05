@@ -110,6 +110,12 @@ impl Repositories {
                 }
             }
 
+            if let (MinecraftTarget::None, Some(current)) = (&target, current_version) {
+                if !is_same_channel(current, &version) {
+                    continue
+                }
+            }
+
             if let MinecraftTarget::Version(ref target_mc_version) = target {
                 let Some(sanitized) = extract_library_minecraft_version(&module, &version, &raw) else {
                     result = result.or(UpdateResult::PotentialUpdate(version, raw));
@@ -133,6 +139,17 @@ impl Repositories {
             return quick_xml::de::from_str::<MavenMetadata>(&metadata).ok();
         }
         None
+    }
+}
+
+fn is_same_channel(current: &Version, candidate: &Version) -> bool {
+    let is_snapshot = |version: &Version| version.pre.as_str().eq_ignore_ascii_case("SNAPSHOT");
+    if is_snapshot(current) {
+        is_snapshot(candidate)
+    } else if current.pre.is_empty() {
+        candidate.pre.is_empty()
+    } else {
+        true
     }
 }
 

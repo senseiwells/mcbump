@@ -43,7 +43,7 @@ replay-studio          = { module = "com.github.ReplayMod:ReplayStudio"    , ver
 molang-compiler        = { module = "gg.moonflower:molang-compiler"        , version.ref = "molang-compiler" }
 
 # Compatibility
-carpet        = { module = "maven.carpet:fabric-carpet"          , version.ref = "carpet" }
+carpet        = { module = "carpet:fabric-carpet"                , version.ref = "carpet" }
 c2me          = { module = "maven.modrinth:c2me-fabric"          , version.ref = "c2me" }
 polymer-core  = { module = "eu.pb4:polymer-core"                 , version.ref = "polymer" }
 sgui          = { module = "eu.pb4:sgui"                         , version.ref = "sgui" }

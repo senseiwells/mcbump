@@ -14,8 +14,7 @@ use std::process::ExitCode;
 use anyhow::{Result, Context};
 use clap::Parser;
 use rayon::prelude::*;
-use semver::Version;
-use crate::catalog::{find_catalog, CatalogVersion, VersionCatalog, VersionCatalogFile};
+use crate::catalog::{find_catalog, VersionCatalog, VersionCatalogFile, Library, Plugin};
 use crate::errors::{AppError, UserError};
 use crate::fetcher::{fetch_minecraft_versions, WebFetcher};
 use crate::libraries::MINECRAFT_MODULE;
@@ -136,28 +135,23 @@ fn bump(args: &Args, dir: &Path, fetcher: &WebFetcher, known: &[String]) -> Resu
     };
 
     let catalog = &catalog_file.data;
-    let search_input = |version: &CatalogVersion| -> Option<(Option<Version>, MinecraftTarget)> {
-        if catalog.is_pinned(version) {
-            return None
-        }
-        let semver = lenient_semver::parse(catalog.resolve(version)?).ok();
-        let target = MinecraftTarget::from(&semver, &target_version, known);
-        Some((semver, target))
-    };
-
     let (library_results, plugin_results): (Vec<_>, Vec<_>) = rayon::join(
         || catalog.libraries.par_iter()
-            .filter(|(_, library)| library.module != MINECRAFT_MODULE)
-            .filter_map(|(name, library)| {
-                let (semver, target) = search_input(&library.version)?;
+            .filter(|(_, library): &(&_, &Library)| library.module != MINECRAFT_MODULE)
+            .filter(|(_, library): &(&_, &Library)| !catalog.is_pinned(&library.version))
+            .filter_map(|(name, library): (&String, &Library)| {
+                let rawver = catalog.resolve(&library.version)?;
+                let semver = lenient_semver::parse(rawver).ok();
+                let target = MinecraftTarget::from(&library.module, &semver, rawver, &target_version, known);
                 let result = repositories.search_for_library_updates(fetcher, &library.module, &semver, target);
                 Some((name.clone(), result))
             })
             .collect(),
         || catalog.plugins.par_iter()
-            .filter_map(|(name, plugin)| {
-                let (semver, target) = search_input(&plugin.version)?;
-                let result = repositories.search_for_plugin_updates(fetcher, &plugin.id, &semver, target);
+            .filter(|(_, plugin): &(&_, &Plugin)| !catalog.is_pinned(&plugin.version))
+            .filter_map(|(name, plugin): (&String, &Plugin)| {
+                let semver = lenient_semver::parse(catalog.resolve(&plugin.version)?).ok();
+                let result = repositories.search_for_plugin_updates(fetcher, &plugin.id, &semver, MinecraftTarget::None);
                 Some((name.clone(), result))
             })
             .collect(),

@@ -2,7 +2,7 @@ use std::fmt;
 use std::fmt::Formatter;
 use std::fs::write;
 use semver::{Prerelease, Version};
-use crate::libraries::extract_minecraft_version;
+use crate::libraries::{extract_library_minecraft_version, extract_minecraft_version};
 
 #[derive(Debug)]
 pub enum MinecraftTarget {
@@ -46,12 +46,14 @@ pub enum UserKind {
 
 impl MinecraftTarget {
     pub fn from(
+        module: &str,
         version: &Option<Version>,
+        raw_version: &str,
         target_mc_version: &String,
         known_mc_versions: &[String]
     ) -> MinecraftTarget {
         if let Some(version) = version {
-            if let Some(build) = extract_minecraft_version(&version.build) {
+            if let Some(build) = extract_library_minecraft_version(module, &version, raw_version) {
                 if known_mc_versions.contains(&build.to_string()) {
                     return MinecraftTarget::Version(target_mc_version.clone())
                 }
