@@ -6,7 +6,10 @@ const MINECRAFT_VERSION_REGEX: LazyLock<Regex> = LazyLock::new(|| {
     return Regex::new(r#"(\d+\.\d+)(\.\d+)?(?:-(pre|rc|snapshot)-?(\d+))?"#).unwrap()
 });
 
+pub const KOTLIN_KEY: &str = "kotlin";
+
 pub const MINECRAFT_MODULE: &str = "com.mojang:minecraft";
+pub const FABRIC_KOTLIN_MODULE: &str = "net.fabricmc:fabric-language-kotlin";
 
 pub fn extract_minecraft_version(raw: &str) -> Option<&str> {
     MINECRAFT_VERSION_REGEX.find(raw).map(|m| m.as_str())

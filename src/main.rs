@@ -14,10 +14,10 @@ use std::process::ExitCode;
 use anyhow::{Result, Context};
 use clap::Parser;
 use rayon::prelude::*;
-use crate::catalog::{find_catalog, VersionCatalog, VersionCatalogFile, Library, Plugin};
+use crate::catalog::{find_catalog, CatalogVersion, VersionCatalog, VersionCatalogFile, Library, Plugin};
 use crate::errors::{AppError, UserError};
 use crate::fetcher::{fetch_minecraft_versions, WebFetcher};
-use crate::libraries::MINECRAFT_MODULE;
+use crate::libraries::{FABRIC_KOTLIN_MODULE, KOTLIN_KEY, MINECRAFT_MODULE};
 use crate::repositories::{find_repositories, Repositories};
 use crate::update::{decide_shared, Conflict, MinecraftTarget, SharedDecision, UpdateResult, UserKind, VersionBump, VersionUser};
 
@@ -135,10 +135,16 @@ fn bump(args: &Args, dir: &Path, fetcher: &WebFetcher, known: &[String]) -> Resu
     };
 
     let catalog = &catalog_file.data;
+
+    let kotlin_derived = fabric_kotlin_key(catalog).is_some();
+    let is_searched = |version: &CatalogVersion| {
+        !catalog.is_pinned(version) && !(kotlin_derived && version.reference() == Some(KOTLIN_KEY))
+    };
+
     let (library_results, plugin_results): (Vec<_>, Vec<_>) = rayon::join(
         || catalog.libraries.par_iter()
             .filter(|(_, library): &(&_, &Library)| library.module != MINECRAFT_MODULE)
-            .filter(|(_, library): &(&_, &Library)| !catalog.is_pinned(&library.version))
+            .filter(|(_, library): &(&_, &Library)| is_searched(&library.version))
             .filter_map(|(name, library): (&String, &Library)| {
                 let rawver = catalog.resolve(&library.version)?;
                 let semver = lenient_semver::parse(rawver).ok();
@@ -148,7 +154,7 @@ fn bump(args: &Args, dir: &Path, fetcher: &WebFetcher, known: &[String]) -> Resu
             })
             .collect(),
         || catalog.plugins.par_iter()
-            .filter(|(_, plugin): &(&_, &Plugin)| !catalog.is_pinned(&plugin.version))
+            .filter(|(_, plugin): &(&_, &Plugin)| is_searched(&plugin.version))
             .filter_map(|(name, plugin): (&String, &Plugin)| {
                 let semver = lenient_semver::parse(catalog.resolve(&plugin.version)?).ok();
                 let result = repositories.search_for_plugin_updates(fetcher, &plugin.id, &semver, MinecraftTarget::None);
@@ -176,6 +182,7 @@ fn bump(args: &Args, dir: &Path, fetcher: &WebFetcher, known: &[String]) -> Resu
 }
 
 fn plan_changes(catalog: &VersionCatalog, results: &HashMap<(UserKind, &str), &UpdateResult>) -> BumpPlan {
+    let fabric_kotlin_key = fabric_kotlin_key(catalog);
     let libraries = catalog.libraries.iter()
         .map(|(name, library)| (UserKind::Library, name, &library.version));
     let plugins = catalog.plugins.iter()
@@ -184,7 +191,7 @@ fn plan_changes(catalog: &VersionCatalog, results: &HashMap<(UserKind, &str), &U
     let mut users: BTreeMap<&str, Vec<VersionUser>> = BTreeMap::new();
     for (kind, name, version) in libraries.chain(plugins) {
         let Some(key) = version.reference() else { continue };
-        if catalog.is_pinned(version) {
+        if catalog.is_pinned(version) || (fabric_kotlin_key.is_some() && key == KOTLIN_KEY) {
             continue
         }
         users.entry(key).or_default().push(VersionUser {
@@ -208,7 +215,40 @@ fn plan_changes(catalog: &VersionCatalog, results: &HashMap<(UserKind, &str), &U
             }
         }
     }
+
+    // Kotlin is a special case where we just derive the kotlin version
+    // from the fabric language kotlin version
+    if let Some(fabric_kotlin_key) = fabric_kotlin_key {
+        let fabric_kotlin = plan.bumps.iter()
+            .find(|bump| bump.key == fabric_kotlin_key)
+            .map(|bump| bump.to.as_str())
+            .or_else(|| catalog.versions.get(fabric_kotlin_key).map(String::as_str));
+        let kotlin = fabric_kotlin.and_then(kotlin_version_of);
+        let current = catalog.versions.get(KOTLIN_KEY);
+        if let (Some(kotlin), Some(current)) = (kotlin, current) {
+            if kotlin != current {
+                let bump = VersionBump::new(KOTLIN_KEY.to_string(), current.clone(), kotlin.to_string());
+                let index = plan.bumps.partition_point(|bump| bump.key.as_str() < KOTLIN_KEY);
+                plan.bumps.insert(index, bump);
+            }
+        }
+    }
     plan
+}
+
+fn fabric_kotlin_key(catalog: &VersionCatalog) -> Option<&str> {
+    if !catalog.versions.contains_key(KOTLIN_KEY) || catalog.pinned_versions.contains(KOTLIN_KEY) {
+        return None
+    }
+    let key = catalog.libraries.values()
+        .find(|library| library.module == FABRIC_KOTLIN_MODULE)?
+        .version.reference()?;
+    kotlin_version_of(catalog.versions.get(key)?)?;
+    Some(key)
+}
+
+fn kotlin_version_of(fabric_kotlin: &str) -> Option<&str> {
+    fabric_kotlin.split_once("+kotlin.").map(|(_, kotlin)| kotlin)
 }
 
 fn apply_changes(
