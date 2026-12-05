@@ -12,12 +12,13 @@ use std::process::ExitCode;
 
 use anyhow::{anyhow, Result, Context};
 use clap::Parser;
-use crate::catalog::{find_catalog};
+use rayon::prelude::*;
+use crate::catalog::{find_catalog, Library};
 use crate::errors::{AppError, UserError};
 use crate::fetcher::{fetch_minecraft_versions, WebFetcher};
 use crate::libraries::MINECRAFT_MODULE;
 use crate::repositories::find_repositories;
-use crate::update::MinecraftTarget;
+use crate::update::{MinecraftTarget, UpdateResult};
 
 #[derive(Parser, Debug)]
 #[command(version, about, long_about = None)]
@@ -72,16 +73,18 @@ fn bump(args: &Args, dir: &Path, fetcher: &WebFetcher, known: &[String]) -> Resu
     println!("Target version {:?}", target_version);
     println!("Repositories {:?}", repositories);
 
-    for (name, library) in catalog_file.data.libraries.iter() {
-        let module = &library.module;
-        if module == MINECRAFT_MODULE {
-            continue
-        }
+    let results: Vec<(&String, UpdateResult)> = catalog_file.data.libraries.par_iter()
+        .filter(|(_, library): &(_, &Library)| library.module != MINECRAFT_MODULE)
+        .filter_map(|(name, library): (&String, &Library)| {
+            let version = catalog_file.data.resolve(&library.version)?;
+            let semver = lenient_semver::parse(version).ok();
+            let target = MinecraftTarget::from(&semver, &target_version, known);
+            let result = repositories.search_for_library_updates(fetcher, &library.module, &semver, target);
+            Some((name, result))
+        })
+        .collect();
 
-        let Some(version) = catalog_file.data.resolve(&library.version) else { continue };
-        let semver = lenient_semver::parse(version).ok();
-        let target = MinecraftTarget::from(&semver, &target_version, known);
-        let result = repositories.search_for_library_updates(fetcher, module, &semver, target);
+    for (name, result) in results {
         println!("Update result for {name}, {:?}", result)
     }
     Ok(())

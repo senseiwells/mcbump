@@ -4,6 +4,7 @@ use std::path::Path;
 use std::sync::LazyLock;
 use anyhow::{Result};
 use ignore::WalkBuilder;
+use rayon::prelude::*;
 use regex::Regex;
 use semver::Version;
 use serde::Deserialize;
@@ -86,41 +87,40 @@ impl Repositories {
         let path = format!("{}/{artifact}", group.replace('.', "/"));
         let module = format!("{group}:{artifact}");
 
-        // TODO: This is pretty slow atm
-        //   - We can parallelize it
-        //   - We can short circuit if we're confident we've reached a solution
-        //   - We can "guess" the mavens of specific modules,
-        //     e.g. net.fabric modules probably live on the fabric maven
+        let metadatas: Vec<MavenMetadata> = mavens.par_iter()
+            .filter_map(|maven| Self::fetch_from_maven(fetcher, maven, &path))
+            .collect();
+        if metadatas.is_empty() {
+            return UpdateResult::Failed;
+        }
+
+        let raw_versions: HashSet<String> = metadatas.into_iter()
+            .flat_map(|metadata| metadata.versioning.version_list.entries)
+            .collect();
+        let mut parsed: Vec<(Version, String)> = raw_versions.into_iter()
+            .filter_map(|raw| lenient_semver::parse(&raw).ok().map(|v| (v, raw)))
+            .collect();
+        parsed.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.cmp(&a.1)));
+
         let mut result = UpdateResult::Failed;
-        for maven in mavens.iter() {
-            let Some(metadata) = Self::fetch_from_maven(fetcher, maven, &path) else { continue; };
-            let mut parsed: Vec<(Version, String)> = metadata.versioning.version_list.entries.into_iter()
-                .filter_map(|raw| lenient_semver::parse(&raw).ok().map(|v| (v, raw)))
-                .collect();
-            parsed.sort_by(|a, b| a.0.cmp(&b.0).reverse());
-
-            for (version, raw) in parsed {
-                if let Some(current) = current_version {
-                    if current >= &version {
-                        result = result.or(UpdateResult::UpToDate);
-                        break
-                    }
+        for (version, raw) in parsed {
+            if let Some(current) = current_version {
+                if current >= &version {
+                    return result.or(UpdateResult::UpToDate);
                 }
-
-                if let MinecraftTarget::Version(ref target_mc_version) = target {
-                    let sanitized = extract_library_minecraft_version(&module, &version, &raw);
-                    if sanitized.is_none() {
-                        result = result.or(UpdateResult::PotentialUpdate(version, raw));
-                        continue
-                    }
-                    
-                    if !MinecraftTarget::is_loosely_compatible(sanitized.unwrap(), target_mc_version) {
-                        continue
-                    }
-                }
-                result = result.or(UpdateResult::Update(version, raw));
-                break
             }
+
+            if let MinecraftTarget::Version(ref target_mc_version) = target {
+                let Some(sanitized) = extract_library_minecraft_version(&module, &version, &raw) else {
+                    result = result.or(UpdateResult::PotentialUpdate(version, raw));
+                    continue
+                };
+
+                if !MinecraftTarget::is_loosely_compatible(sanitized, target_mc_version) {
+                    continue
+                }
+            }
+            return result.or(UpdateResult::Update(version, raw));
         }
 
         result

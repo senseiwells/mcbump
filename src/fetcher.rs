@@ -11,7 +11,7 @@ pub struct WebFetcher {
 impl WebFetcher {
     pub fn new() -> WebFetcher {
         let agent = Agent::config_builder()
-            .timeout_connect(Some(Duration::from_secs(10)))
+            .timeout_connect(Some(Duration::from_secs(3)))
             .timeout_global(Some(Duration::from_secs(30)))
             .user_agent(concat!(env!("CARGO_PKG_NAME"), "/", env!("CARGO_PKG_VERSION")))
             .build()
