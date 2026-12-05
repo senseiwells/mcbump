@@ -5,7 +5,7 @@ use anyhow::{Result, Context};
 use serde::Deserialize;
 use toml_edit::{DocumentMut, Item, Value};
 use crate::errors::{AppError, UserError};
-use crate::libraries::MINECRAFT_MODULE;
+use crate::libraries::{MINECRAFT_KEY, MINECRAFT_MODULE};
 
 const VERSION_CATALOG: &str = "libs.versions.toml";
 const IGNORE_MARKER: &str = "mcbump:ignore";
@@ -67,13 +67,17 @@ impl VersionCatalog {
     }
 
     pub fn resolve_minecraft_version(&self) -> Option<&str> {
-        if let Some(version) = self.versions.get("minecraft") {
-            return Some(version)
+        self.versions.get(self.minecraft_version_key()?).map(String::as_str)
+    }
+
+    pub fn minecraft_version_key(&self) -> Option<&str> {
+        if let Some((key, _)) = self.versions.get_key_value(MINECRAFT_KEY) {
+            return Some(key)
         }
-        let library = self.libraries.get("minecraft").or_else(|| {
+        let library = self.libraries.get(MINECRAFT_KEY).or_else(|| {
             self.libraries.values().find(|library| library.module == MINECRAFT_MODULE)
-        });
-        library.and_then(|lib| self.resolve(&lib.version))
+        })?;
+        library.version.reference()
     }
 
     pub fn is_pinned(&self, version: &CatalogVersion) -> bool {

@@ -6,6 +6,7 @@ const MINECRAFT_VERSION_REGEX: LazyLock<Regex> = LazyLock::new(|| {
     return Regex::new(r#"(\d+\.\d+)(\.\d+)?(?:-(pre|rc|snapshot)-?(\d+))?"#).unwrap()
 });
 
+pub const MINECRAFT_KEY: &str = "minecraft";
 pub const KOTLIN_KEY: &str = "kotlin";
 
 pub const MINECRAFT_MODULE: &str = "com.mojang:minecraft";

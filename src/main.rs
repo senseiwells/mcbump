@@ -166,7 +166,7 @@ fn bump(args: &Args, dir: &Path, fetcher: &WebFetcher, known: &[String]) -> Resu
     let libraries = library_results.iter().map(|(name, result)| ((UserKind::Library, name.as_str()), result));
     let plugins = plugin_results.iter().map(|(name, result)| ((UserKind::Plugin, name.as_str()), result));
     let by_user: HashMap<(UserKind, &str), &UpdateResult> = libraries.chain(plugins).collect();
-    let plan = plan_changes(catalog, &by_user);
+    let plan = plan_changes(catalog, &by_user, &target_version);
     let (changes, failed_changes) = apply_changes(&mut catalog_file, plan.bumps, args.dry_run)?;
 
     Ok(BumpReport {
@@ -181,8 +181,13 @@ fn bump(args: &Args, dir: &Path, fetcher: &WebFetcher, known: &[String]) -> Resu
     })
 }
 
-fn plan_changes(catalog: &VersionCatalog, results: &HashMap<(UserKind, &str), &UpdateResult>) -> BumpPlan {
+fn plan_changes(
+    catalog: &VersionCatalog,
+    results: &HashMap<(UserKind, &str), &UpdateResult>,
+    target_version: &str
+) -> BumpPlan {
     let fabric_kotlin_key = fabric_kotlin_key(catalog);
+    let minecraft_key = catalog.minecraft_version_key();
     let libraries = catalog.libraries.iter()
         .map(|(name, library)| (UserKind::Library, name, &library.version));
     let plugins = catalog.plugins.iter()
@@ -192,6 +197,10 @@ fn plan_changes(catalog: &VersionCatalog, results: &HashMap<(UserKind, &str), &U
     for (kind, name, version) in libraries.chain(plugins) {
         let Some(key) = version.reference() else { continue };
         if catalog.is_pinned(version) || (fabric_kotlin_key.is_some() && key == KOTLIN_KEY) {
+            continue
+        }
+        // The Minecraft version moves to the target rather than being searched
+        if minecraft_key == Some(key) {
             continue
         }
         users.entry(key).or_default().push(VersionUser {
@@ -216,6 +225,12 @@ fn plan_changes(catalog: &VersionCatalog, results: &HashMap<(UserKind, &str), &U
         }
     }
 
+    if let Some(key) = minecraft_key {
+        if let Some(current) = catalog.versions.get(key).filter(|current| *current != target_version) {
+            insert_sorted(&mut plan.bumps, VersionBump::new(key.to_string(), current.clone(), target_version.to_string()));
+        }
+    }
+
     // Kotlin is a special case where we just derive the kotlin version
     // from the fabric language kotlin version
     if let Some(fabric_kotlin_key) = fabric_kotlin_key {
@@ -228,12 +243,16 @@ fn plan_changes(catalog: &VersionCatalog, results: &HashMap<(UserKind, &str), &U
         if let (Some(kotlin), Some(current)) = (kotlin, current) {
             if kotlin != current {
                 let bump = VersionBump::new(KOTLIN_KEY.to_string(), current.clone(), kotlin.to_string());
-                let index = plan.bumps.partition_point(|bump| bump.key.as_str() < KOTLIN_KEY);
-                plan.bumps.insert(index, bump);
+                insert_sorted(&mut plan.bumps, bump);
             }
         }
     }
     plan
+}
+
+fn insert_sorted(bumps: &mut Vec<VersionBump>, bump: VersionBump) {
+    let index = bumps.partition_point(|existing| existing.key < bump.key);
+    bumps.insert(index, bump);
 }
 
 fn fabric_kotlin_key(catalog: &VersionCatalog) -> Option<&str> {
