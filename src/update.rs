@@ -32,6 +32,12 @@ pub struct Conflict {
 }
 
 #[derive(Debug)]
+pub struct UncheckedVersion {
+    pub key: String,
+    pub users: Vec<VersionUser>,
+}
+
+#[derive(Debug)]
 pub struct VersionUser {
     pub name: String,
     pub kind: UserKind,
@@ -97,14 +103,16 @@ impl VersionBump {
 #[derive(Debug, PartialEq, Eq)]
 pub enum SharedDecision {
     Bump(String),
-    Unchanged,
+    UpToDate,
+    Unchecked,
     Conflict,
 }
 
 pub fn decide_shared(results: &[Option<&UpdateResult>]) -> SharedDecision {
     let any_update = results.iter().any(|r| matches!(r, Some(UpdateResult::Update(..))));
     if !any_update {
-        return SharedDecision::Unchanged;
+        let all_up_to_date = results.iter().all(|r| matches!(r, Some(UpdateResult::UpToDate)));
+        return if all_up_to_date { SharedDecision::UpToDate } else { SharedDecision::Unchecked };
     }
 
     let mut agreed: Option<&str> = None;
@@ -115,7 +123,7 @@ pub fn decide_shared(results: &[Option<&UpdateResult>]) -> SharedDecision {
             _ => agreed = Some(raw),
         }
     }
-    agreed.map_or(SharedDecision::Unchanged, |a| SharedDecision::Bump(a.to_string()))
+    agreed.map_or(SharedDecision::UpToDate, |a| SharedDecision::Bump(a.to_string()))
 }
 
 impl fmt::Display for UpdateResult {

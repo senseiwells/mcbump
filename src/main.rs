@@ -19,7 +19,7 @@ use crate::errors::{AppError, UserError};
 use crate::fetcher::{fetch_minecraft_versions, WebFetcher};
 use crate::libraries::{FABRIC_KOTLIN_MODULE, KOTLIN_KEY, MINECRAFT_MODULE};
 use crate::repositories::{find_repositories, Repositories};
-use crate::update::{decide_shared, Conflict, MinecraftTarget, SharedDecision, UpdateResult, UserKind, VersionBump, VersionUser};
+use crate::update::{decide_shared, Conflict, MinecraftTarget, SharedDecision, UncheckedVersion, UpdateResult, UserKind, VersionUser, VersionBump};
 
 #[derive(Parser, Debug)]
 #[command(version, about, long_about = None)]
@@ -56,11 +56,17 @@ struct BumpReport {
     bumps: Vec<VersionBump>,
     failed_changes: Vec<VersionBump>,
     conflicts: Vec<Conflict>,
+    unchecked: Vec<UncheckedVersion>,
+    up_to_date: Vec<String>,
+    pinned: Vec<String>,
+    versions: BTreeMap<String, String>,
 }
 
 struct BumpPlan {
     bumps: Vec<VersionBump>,
     conflicts: Vec<Conflict>,
+    unchecked: Vec<UncheckedVersion>,
+    up_to_date: Vec<String>,
 }
 
 fn run(args: &Args) -> ExitCode {
@@ -80,39 +86,39 @@ fn run(args: &Args) -> ExitCode {
         }
     };
 
-    println!("Target Minecraft version: {}", report.target_version);
+    println!("Target Minecraft version: {}", style::bold(&style::cyan(report.target_version.as_str())));
+    println!("Bumping {}", style::bold(&report.catalog_path.display().to_string()));
+    if args.dry_run {
+        println!("{}", style::dim("Dry run - no changes will be written"))
+    }
 
-    for conflict in &report.conflicts {
-        let users: Vec<String> = conflict.users.iter()
-            .map(|user: &VersionUser| {
-                match &user.result {
-                    Some(result) => format!("{user}: {result}"),
-                    None => format!("{user}: not checked"),
-                }
-            })
-            .collect();
-        eprintln!(
-            "{} not bumping {}, conflicts between: {}",
-            style::yellow("warning:"), conflict.key, users.join(", ")
-        );
+    let current = |key: &str| report.versions.get(key).map_or("", String::as_str);
+    let mut rows: Vec<(&str, &str, String)> = Vec::new();
+    for change in &report.bumps {
+        rows.push((&change.key, &change.from, format!("-> {}", style::green(&change.to))));
     }
     for change in &report.failed_changes {
-        eprintln!("{} couldn't write {} to {}", style::yellow("warning:"), change.to, change.key);
+        rows.push((&change.key, &change.from, style::red(&format!("couldn't write {}", change.to))));
+    }
+    for conflict in &report.conflicts {
+        let status = format!("conflict: {}", describe_users(&conflict.key, &conflict.users));
+        rows.push((&conflict.key, current(&conflict.key), style::yellow(&status)));
+    }
+    for unchecked in &report.unchecked {
+        let status = format!("couldn't check: {}", describe_users(&unchecked.key, &unchecked.users));
+        rows.push((&unchecked.key, current(&unchecked.key), style::yellow(&status)));
+    }
+    for key in &report.pinned {
+        rows.push((key, current(key), style::dim("pinned")));
+    }
+    for key in &report.up_to_date {
+        rows.push((key, current(key), style::cyan("up to date")));
     }
 
-    if report.bumps.is_empty() {
-        println!("Everything is up to date");
-        return ExitCode::SUCCESS
-    }
-
-
-    if args.dry_run {
-        println!("Found the following updates for {}", report.catalog_path.display());
-    } else {
-        println!("Bumping the following for {}", report.catalog_path.display());
-    }
-    for change in &report.bumps {
-        println!("  {}  {} -> {}", change.key, style::dim(&change.from), style::green(&change.to));
+    let key_width = rows.iter().map(|(key, ..)| key.len()).max().unwrap_or(0);
+    let version_width = rows.iter().map(|(_, version, _)| version.len()).max().unwrap_or(0);
+    for (key, version, status) in &rows {
+        println!("  {key:key_width$}  {}  {status}", style::dim(&format!("{version:version_width$}")));
     }
 
     ExitCode::SUCCESS
@@ -163,6 +169,9 @@ fn bump(args: &Args, dir: &Path, fetcher: &WebFetcher, known: &[String]) -> Resu
             .collect(),
     );
 
+    let mut pinned: Vec<String> = catalog.pinned_versions.iter().cloned().collect();
+    pinned.sort();
+
     let libraries = library_results.iter().map(|(name, result)| ((UserKind::Library, name.as_str()), result));
     let plugins = plugin_results.iter().map(|(name, result)| ((UserKind::Plugin, name.as_str()), result));
     let by_user: HashMap<(UserKind, &str), &UpdateResult> = libraries.chain(plugins).collect();
@@ -178,6 +187,10 @@ fn bump(args: &Args, dir: &Path, fetcher: &WebFetcher, known: &[String]) -> Resu
         bumps: changes,
         failed_changes,
         conflicts: plan.conflicts,
+        unchecked: plan.unchecked,
+        up_to_date: plan.up_to_date,
+        pinned,
+        versions: catalog_file.data.versions,
     })
 }
 
@@ -199,7 +212,6 @@ fn plan_changes(
         if catalog.is_pinned(version) || (fabric_kotlin_key.is_some() && key == KOTLIN_KEY) {
             continue
         }
-        // The Minecraft version moves to the target rather than being searched
         if minecraft_key == Some(key) {
             continue
         }
@@ -210,11 +222,14 @@ fn plan_changes(
         });
     }
 
-    let mut plan = BumpPlan { bumps: Vec::new(), conflicts: Vec::new() };
+    let mut plan = BumpPlan { bumps: Vec::new(), conflicts: Vec::new(), unchecked: Vec::new(), up_to_date: Vec::new() };
     for (key, entries) in users {
         let entry_results: Vec<_> = entries.iter().map(|user| user.result.as_ref()).collect();
         match decide_shared(&entry_results) {
-            SharedDecision::Unchanged => {}
+            SharedDecision::UpToDate => plan.up_to_date.push(key.to_string()),
+            SharedDecision::Unchecked => {
+                plan.unchecked.push(UncheckedVersion { key: key.to_string(), users: entries });
+            }
             SharedDecision::Bump(to) => {
                 let Some(from) = catalog.versions.get(key) else { continue };
                 plan.bumps.push(VersionBump::new(key.to_string(), from.clone(), to));
@@ -248,6 +263,25 @@ fn plan_changes(
         }
     }
     plan
+}
+
+fn describe_users(key: &str, users: &[VersionUser]) -> String {
+    fn result(user: &VersionUser) -> String {
+        match &user.result {
+            Some(result) => result.to_string(),
+            None => "not checked".to_string(),
+        }
+    }
+
+    if let [user] = users {
+        if user.kind == UserKind::Library && user.name == key {
+            return result(user)
+        }
+    }
+    let described: Vec<String> = users.iter()
+        .map(|user| format!("{user}: {}", result(user)))
+        .collect();
+    described.join(", ")
 }
 
 fn insert_sorted(bumps: &mut Vec<VersionBump>, bump: VersionBump) {
