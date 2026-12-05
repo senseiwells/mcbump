@@ -1,18 +1,21 @@
 mod fetcher;
-mod version;
 mod style;
 mod repositories;
 mod catalog;
 mod utils;
+mod errors;
+mod update;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use anyhow::Result;
+use anyhow::{anyhow, Result, Context};
 use clap::Parser;
 use crate::catalog::{find_catalog};
+use crate::errors::{AppError, UserError};
 use crate::fetcher::{fetch_minecraft_versions, WebFetcher};
 use crate::repositories::find_repositories;
+use crate::update::MinecraftTarget;
 
 #[derive(Parser, Debug)]
 #[command(version, about, long_about = None)]
@@ -46,24 +49,34 @@ fn run(args: &Args) {
     });
 
     let result = bump(args, dir.as_path(), &fetcher, &known);
-    todo!()
 }
 
-fn bump(args: &Args, dir: &Path, fetcher: &WebFetcher, known: &[String]) -> Result<()> {
-    let catalog = find_catalog(dir)?;
-    let repositories = find_repositories(dir, &catalog)?;
+fn bump(args: &Args, dir: &Path, fetcher: &WebFetcher, known: &[String]) -> Result<(), AppError> {
+    let catalog_file = find_catalog(dir)?;
+    let repositories = find_repositories(dir, &catalog_file.data)?;
 
     let target_version = match args.minecraft.as_ref().map(|v| v.as_str()) {
-        Some("latest") => known.first().cloned().ok_or("Latest version of the game is unknown"),
+        Some("latest") => known.first().cloned().context("unable to fetch latest version")?,
         Some(raw) => {
             let version = raw.to_string();
-            if known.contains(&version) { Ok(version) } else { Err("Unknown target version") }
+            if known.contains(&version) { version } else {
+                Err(UserError::InvalidArgument(format!("unknown target version '{raw}'")))?
+            }
         }
-        _ => catalog.resolve_minecraft_version().map(|v| v.to_owned())
-            .ok_or("Unable to find project's target version")
+        _ => catalog_file.data.resolve_minecraft_version().map(|v| v.to_owned())
+            .ok_or_else(|| UserError::InvalidFile(catalog_file.path.clone(), "unable to find minecraft version".into()))?
     };
 
     println!("Target version {:?}", target_version);
     println!("Repositories {:?}", repositories);
-    todo!()
+
+    for (name, library) in catalog_file.data.libraries.iter() {
+        let module = &library.module;
+        let Some(version) = catalog_file.data.resolve(&library.version) else { continue };
+        let semver = lenient_semver::parse(version).ok();
+        let target = MinecraftTarget::from(&semver, &target_version, known);
+        let result = repositories.search_for_library_updates(fetcher, module, &semver, target);
+        println!("Update result for {name}, {:?}", result)
+    }
+    Ok(())
 }

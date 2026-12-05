@@ -1,10 +1,17 @@
 use std::collections::BTreeMap;
 use std::fs;
-use std::path::Path;
-use anyhow::{anyhow, Result};
+use std::path::{Path, PathBuf};
+use anyhow::{Result, Context};
 use serde::Deserialize;
+use crate::errors::{AppError, UserError};
 
 const VERSION_CATALOG: &str = "libs.versions.toml";
+
+pub struct VersionCatalogFile {
+    pub path: PathBuf,
+    pub raw: String,
+    pub data: VersionCatalog
+}
 
 #[derive(Debug, Deserialize)]
 pub struct VersionCatalog {
@@ -19,18 +26,18 @@ pub struct VersionCatalog {
 #[derive(Debug, Deserialize)]
 pub struct Library {
     pub module: String,
-    pub version: Version,
+    pub version: CatalogVersion,
 }
 
 #[derive(Debug, Deserialize)]
 pub struct Plugin {
     pub id: String,
-    pub version: Version,
+    pub version: CatalogVersion,
 }
 
 #[derive(Debug, Deserialize)]
 #[serde(untagged)]
-pub enum Version {
+pub enum CatalogVersion {
     Ref {
         #[serde(rename = "ref")]
         reference: String,
@@ -39,10 +46,10 @@ pub enum Version {
 }
 
 impl VersionCatalog {
-    pub fn resolve<'a>(&'a self, version: &'a Version) -> Option<&'a str> {
+    pub fn resolve<'a>(&'a self, version: &'a CatalogVersion) -> Option<&'a str> {
         match version {
-            Version::Literal(v) => Some(v),
-            Version::Ref { reference } => self.versions.get(reference).map(String::as_str),
+            CatalogVersion::Literal(v) => Some(v),
+            CatalogVersion::Ref { reference } => self.versions.get(reference).map(String::as_str),
         }
     }
 
@@ -65,18 +72,23 @@ impl VersionCatalog {
     }
 }
 
-pub fn find_catalog(dir: &Path) -> Result<VersionCatalog> {
+pub fn find_catalog(dir: &Path) -> Result<VersionCatalogFile, AppError> {
     let mut current = dir.join(VERSION_CATALOG);
     if !current.exists() {
         current.pop();
         current.push("gradle");
         current.push(VERSION_CATALOG);
         if !current.exists() {
-            return Err(anyhow!("No version catalog exists!"))
+            return Err(UserError::InvalidProject(current, "no version catalog".into()).into());
         }
     }
 
-    let content = fs::read_to_string(current)?;
-    let catalog = toml::from_str::<VersionCatalog>(&content)?;
-    Ok(catalog)
+    let content = fs::read_to_string(&current).context("failed to read version catalog")?;
+    let catalog = toml::from_str::<VersionCatalog>(&content)
+        .map_err(|e| UserError::InvalidFile(current.clone(), e.message().to_string()))?;
+    Ok(VersionCatalogFile {
+        path: current,
+        raw: content,
+        data: catalog,
+    })
 }

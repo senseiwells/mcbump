@@ -19,7 +19,7 @@ impl WebFetcher {
         Self { agent }
     }
 
-    fn get(&self, url: &str) -> Result<Option<String>> {
+    pub fn get(&self, url: &str) -> Result<Option<String>> {
         match self.agent.get(url).call() {
             Ok(mut response) => {
                 let body = response.body_mut()
