@@ -169,9 +169,10 @@ fn bump(args: &Args, dir: &Path, fetcher: &WebFetcher, known: &[String]) -> Resu
             .filter(|(_, library): &(&_, &Library)| library.module != MINECRAFT_MODULE)
             .filter(|(_, library): &(&_, &Library)| is_searched(&library.version))
             .filter_map(|(name, library): (&String, &Library)| {
-                let rawver = catalog.resolve(&library.version)?;
-                let semver = parse_library_version(&library.module, rawver);
-                let target = MinecraftTarget::from(&library.module, &semver, rawver, &target_version, known);
+                let semver = parse_library_version(&library.module, catalog.resolve(&library.version)?);
+                let Some(target) = MinecraftTarget::from(&library.module, &semver, &target_version, known) else {
+                    return Some((name.clone(), UpdateResult::Failed))
+                };
                 let result = repositories.search_for_library_updates(fetcher, &library.module, &semver, target);
                 Some((name.clone(), result))
             })

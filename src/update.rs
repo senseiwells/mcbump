@@ -53,18 +53,21 @@ impl MinecraftTarget {
     pub fn from(
         module: &str,
         version: &Option<Version>,
-        raw_version: &str,
         target_mc_version: &String,
         known_mc_versions: &[String]
-    ) -> MinecraftTarget {
+    ) -> Option<MinecraftTarget> {
         if let Some(version) = version {
-            if let Some(build) = extract_library_minecraft_version(module, &version, raw_version) {
-                if known_mc_versions.contains(&build.to_string()) {
-                    return MinecraftTarget::Version(target_mc_version.clone())
+            match extract_library_minecraft_version(module, &version) {
+                Ok(build) => {
+                    if known_mc_versions.contains(&build.to_string()) {
+                        return Some(MinecraftTarget::Version(target_mc_version.clone()))
+                    }
                 }
+                Err(true) => return None,
+                _ => {}
             }
         }
-        MinecraftTarget::None
+        Some(MinecraftTarget::None)
     }
 
     pub fn is_loosely_compatible(current: &str, target: &str) -> bool {

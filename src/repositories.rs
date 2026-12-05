@@ -117,12 +117,12 @@ impl Repositories {
             }
 
             if let MinecraftTarget::Version(ref target_mc_version) = target {
-                let Some(sanitized) = extract_library_minecraft_version(&module, &version, &raw) else {
+                let Ok(sanitized) = extract_library_minecraft_version(&module, &version) else {
                     result = result.or(UpdateResult::PotentialUpdate(version, raw));
                     continue
                 };
 
-                if !MinecraftTarget::is_loosely_compatible(sanitized, target_mc_version) {
+                if !MinecraftTarget::is_loosely_compatible(&sanitized, target_mc_version) {
                     continue
                 }
             }
