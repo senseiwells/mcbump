@@ -11,7 +11,7 @@ use serde::Deserialize;
 use crate::catalog::VersionCatalog;
 use crate::errors::AppError;
 use crate::fetcher::WebFetcher;
-use crate::libraries::{extract_library_minecraft_version, extract_minecraft_version, parse_library_version};
+use crate::libraries::{extract_library_minecraft_version, parse_library_version};
 use crate::update::{MinecraftTarget, UpdateResult};
 use crate::utils::{find_blocks, strip_comments};
 

@@ -1,8 +1,7 @@
 use std::fmt;
 use std::fmt::Formatter;
-use std::fs::write;
 use semver::{Prerelease, Version};
-use crate::libraries::{extract_library_minecraft_version, extract_minecraft_version};
+use crate::libraries::extract_library_minecraft_version;
 
 #[derive(Debug)]
 pub enum MinecraftTarget {

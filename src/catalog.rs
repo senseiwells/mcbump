@@ -84,9 +84,9 @@ impl VersionCatalog {
         version.reference().is_some_and(|key| self.pinned_versions.contains(key))
     }
 
-    pub fn contains_library(&self, module: &str) -> bool {
-        self.libraries.values().any(|library| library.module == module)
-    }
+    // pub fn contains_library(&self, module: &str) -> bool {
+    //     self.libraries.values().any(|library| library.module == module)
+    // }
     
     pub fn contains_plugin(&self, id: &str) -> bool {
         self.plugins.values().any(|plugin| plugin.id == id)
