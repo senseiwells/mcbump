@@ -10,7 +10,7 @@ mod libraries;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use anyhow::{anyhow, Result, Context};
+use anyhow::{Result, Context};
 use clap::Parser;
 use rayon::prelude::*;
 use crate::catalog::{find_catalog, Library};
@@ -75,6 +75,7 @@ fn bump(args: &Args, dir: &Path, fetcher: &WebFetcher, known: &[String]) -> Resu
 
     let results: Vec<(&String, UpdateResult)> = catalog_file.data.libraries.par_iter()
         .filter(|(_, library): &(_, &Library)| library.module != MINECRAFT_MODULE)
+        .filter(|(_, library): &(_, &Library)| !catalog_file.data.is_pinned(&library.version))
         .filter_map(|(name, library): (&String, &Library)| {
             let version = catalog_file.data.resolve(&library.version)?;
             let semver = lenient_semver::parse(version).ok();
