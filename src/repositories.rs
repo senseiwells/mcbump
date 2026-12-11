@@ -24,6 +24,8 @@ const CC_MAVEN: &str = "https://maven.casualchampionships.net/snapshots/";
 const FABRIC_LOOM_PLUGIN_ID: &str = "net.fabricmc.fabric-loom";
 const JOYSTICK_PLUGIN_ID: &str = "net.casualchampionships.joystick";
 
+const LOADERS: [&str; 4] = ["fabric", "neoforge", "forge", "quilt"];
+
 static HTTP_REGEX: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"["'](https?://[^"'$]+)["']"#).unwrap());
 
 #[derive(Debug)]
@@ -105,6 +107,9 @@ impl Repositories {
         let mut result = UpdateResult::Failed;
         for (version, raw) in parsed {
             if let Some(current) = current_version {
+                if !is_same_loader(current, &version) {
+                    continue
+                }
                 if current >= &version {
                     return result.or(UpdateResult::UpToDate);
                 }
@@ -151,6 +156,21 @@ fn is_same_channel(current: &Version, candidate: &Version) -> bool {
     } else {
         true
     }
+}
+
+fn is_same_loader(current: &Version, candidate: &Version) -> bool {
+    loader_of(current) == loader_of(candidate)
+}
+
+fn loader_of(version: &Version) -> Option<&'static str> {
+    let identifiers = version.pre.as_str().split(['.', '-'])
+        .chain(version.build.as_str().split(['.', '-']));
+    for identifier in identifiers {
+        if let Some(loader) = LOADERS.iter().find(|loader| identifier.eq_ignore_ascii_case(loader)) {
+            return Some(loader)
+        }
+    }
+    None
 }
 
 fn find_repositories_in(path: &Path, libs: &mut HashSet<String>, plugins: &mut HashSet<String>) {

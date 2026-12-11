@@ -109,23 +109,24 @@ fn run(args: &Args) -> ExitCode {
         println!("{}", style::dim("Dry run: no changes will be written"))
     }
     println!();
-    
-    let Some(wrapper) = &report.wrapper else { return ExitCode::SUCCESS };
-    println!();
-    println!("Bumping {}", style::bold(&wrapper.path.display().to_string()));
-    let status = match &wrapper.result {
-        Ok(Some(to)) => format!("-> {}", style::green(to)),
-        Ok(None) => style::cyan("up to date"),
-        Err(error) => style::yellow(&format!("couldn't bump: {error:#}")),
-    };
-    println!("  gradle  {}  {status}", style::dim(&wrapper.from));
 
-    if !args.dry_run && matches!(&wrapper.result, Ok(Some(_))) {
-        println!("{}", style::dim("Regenerating wrapper jar and scripts"));
-        if let Err(error) = regenerate_wrapper_files(&dir, !args.verbose) {
-            eprintln!("{} {error:#}", style::red("error:"));
-            return ExitCode::FAILURE
+    if let Some(wrapper) = &report.wrapper  {
+        println!("Bumping {}", style::bold(&wrapper.path.display().to_string()));
+        let status = match &wrapper.result {
+            Ok(Some(to)) => format!("-> {}", style::green(to)),
+            Ok(None) => style::cyan("up to date"),
+            Err(error) => style::yellow(&format!("couldn't bump: {error:#}")),
+        };
+        println!("  gradle  {}  {status}", style::dim(&wrapper.from));
+
+        if !args.dry_run && matches!(&wrapper.result, Ok(Some(_))) {
+            println!("{}", style::dim("Regenerating wrapper jar and scripts"));
+            if let Err(error) = regenerate_wrapper_files(&dir, !args.verbose) {
+                eprintln!("{} {error:#}", style::red("error:"));
+                return ExitCode::FAILURE
+            }
         }
+        println!()
     }
 
     if args.verbose {
