@@ -120,7 +120,7 @@ fn run(args: &Args) -> ExitCode {
     };
     println!("  gradle  {}  {status}", style::dim(&wrapper.from));
 
-    if !args.dry_run {
+    if !args.dry_run && matches!(&wrapper.result, Ok(Some(_))) {
         println!("{}", style::dim("Regenerating wrapper jar and scripts"));
         if let Err(error) = regenerate_wrapper_files(&dir, !args.verbose) {
             eprintln!("{} {error:#}", style::red("error:"));
