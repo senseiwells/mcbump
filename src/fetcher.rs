@@ -49,3 +49,15 @@ pub fn fetch_minecraft_versions(fetcher: &WebFetcher) -> Result<Vec<String>> {
     let manifest: Manifest = serde_json::from_str(&body)?;
     Ok(manifest.versions.into_iter().map(|v| v.id).collect())
 }
+
+pub fn fetch_latest_gradle_version(fetcher: &WebFetcher) -> Result<String> {
+    #[derive(Deserialize)]
+    struct Release {
+        version: String,
+    }
+
+    let body = fetcher.get("https://services.gradle.org/versions/current")?
+        .context("gradle version not found")?;
+    let release: Release = serde_json::from_str(&body)?;
+    Ok(release.version)
+}

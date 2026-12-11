@@ -6,20 +6,22 @@ mod utils;
 mod errors;
 mod update;
 mod libraries;
+mod wrapper;
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use anyhow::{Result, Context};
+use anyhow::{Result, Context, anyhow};
 use clap::Parser;
 use rayon::prelude::*;
 use crate::catalog::{find_catalog, CatalogVersion, VersionCatalog, VersionCatalogFile, Library, Plugin};
 use crate::errors::{AppError, UserError};
-use crate::fetcher::{fetch_minecraft_versions, WebFetcher};
+use crate::fetcher::{fetch_latest_gradle_version, fetch_minecraft_versions, WebFetcher};
 use crate::libraries::{parse_library_version, FABRIC_KOTLIN_MODULE, KOTLIN_KEY, MINECRAFT_MODULE};
 use crate::repositories::{find_repositories, Repositories};
 use crate::update::{decide_shared, Conflict, MinecraftTarget, SharedDecision, UncheckedVersion, UpdateResult, UserKind, VersionUser, VersionBump};
+use crate::wrapper::{find_wrapper, regenerate_wrapper_files, WrapperFile};
 
 /// Automatically bump dependencies for your Minecraft projects!
 #[derive(Parser, Debug)]
@@ -41,6 +43,10 @@ struct Args {
     /// Outputs additional logs
     #[arg(short, long)]
     verbose: bool,
+
+    /// Don't bump or regenerate the Gradle wrapper
+    #[arg(long)]
+    skip_wrapper: bool,
 }
 
 fn main() -> ExitCode {
@@ -65,6 +71,13 @@ struct BumpReport {
     up_to_date: Vec<String>,
     pinned: Vec<String>,
     versions: BTreeMap<String, String>,
+    wrapper: Option<WrapperReport>,
+}
+
+struct WrapperReport {
+    path: PathBuf,
+    from: String,
+    result: Result<Option<String>>,
 }
 
 struct BumpPlan {
@@ -92,6 +105,24 @@ fn run(args: &Args) -> ExitCode {
     };
 
     println!("Target Minecraft version: {}", style::bold(&style::cyan(report.target_version.as_str())));
+    
+    let Some(wrapper) = &report.wrapper else { return ExitCode::SUCCESS };
+    println!();
+    println!("Bumping {}", style::bold(&wrapper.path.display().to_string()));
+    let status = match &wrapper.result {
+        Ok(Some(to)) => format!("-> {}", style::green(to)),
+        Ok(None) => style::cyan("up to date"),
+        Err(error) => style::yellow(&format!("couldn't bump: {error:#}")),
+    };
+    println!("  gradle  {}  {status}", style::dim(&wrapper.from));
+
+    if !args.dry_run {
+        println!("{}", style::dim("Regenerating wrapper jar and scripts"));
+        if let Err(error) = regenerate_wrapper_files(&dir, !args.verbose) {
+            eprintln!("{} {error:#}", style::red("error:"));
+            return ExitCode::FAILURE
+        }
+    }
 
     if args.verbose {
         let mut libs = report.repositories.libs.iter().cloned().collect::<Vec<_>>();
@@ -151,6 +182,7 @@ fn run(args: &Args) -> ExitCode {
 fn bump(args: &Args, dir: &Path, fetcher: &WebFetcher, known: &[String]) -> Result<BumpReport, AppError> {
     let mut catalog_file = find_catalog(dir)?;
     let repositories = find_repositories(dir, &catalog_file.data)?;
+    let wrapper_file = if args.skip_wrapper { None } else { find_wrapper(dir)? };
 
     let target_version = match args.minecraft.as_ref().map(|v| v.as_str()) {
         Some("latest") => known.first().cloned().context("unable to fetch latest version")?,
@@ -204,6 +236,7 @@ fn bump(args: &Args, dir: &Path, fetcher: &WebFetcher, known: &[String]) -> Resu
     let by_user: HashMap<(UserKind, &str), &UpdateResult> = libraries.chain(plugins).collect();
     let plan = plan_changes(catalog, &by_user, &target_version);
     let (changes, failed_changes) = apply_changes(&mut catalog_file, plan.bumps, args.dry_run)?;
+    let wrapper = wrapper_file.map(|wrapper| bump_wrapper(wrapper, fetcher, args.dry_run));
 
     Ok(BumpReport {
         catalog_path: catalog_file.path,
@@ -216,7 +249,30 @@ fn bump(args: &Args, dir: &Path, fetcher: &WebFetcher, known: &[String]) -> Resu
         up_to_date: plan.up_to_date,
         pinned,
         versions: catalog_file.data.versions,
+        wrapper,
     })
+}
+
+fn bump_wrapper(mut wrapper: WrapperFile, fetcher: &WebFetcher, dry_run: bool) -> WrapperReport {
+    let from = wrapper.version.clone();
+    let result = update_wrapper(&mut wrapper, fetcher, dry_run);
+    WrapperReport { path: wrapper.path, from, result }
+}
+
+fn update_wrapper(wrapper: &mut WrapperFile, fetcher: &WebFetcher, dry_run: bool) -> Result<Option<String>> {
+    let latest = fetch_latest_gradle_version(fetcher)?;
+    let (Ok(current_version), Ok(latest_version)) = (lenient_semver::parse(&wrapper.version), lenient_semver::parse(&latest)) else {
+        return Err(anyhow!("unable to compare {} with {latest}", wrapper.version));
+    };
+    if latest_version <= current_version {
+        return Ok(None)
+    }
+
+    wrapper.set_version(&latest);
+    if !dry_run {
+        wrapper.save()?;
+    }
+    Ok(Some(latest))
 }
 
 fn plan_changes(
