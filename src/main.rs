@@ -105,6 +105,10 @@ fn run(args: &Args) -> ExitCode {
     };
 
     println!("Target Minecraft version: {}", style::bold(&style::cyan(report.target_version.as_str())));
+    if args.dry_run {
+        println!("{}", style::dim("Dry run: no changes will be written"))
+    }
+    println!();
     
     let Some(wrapper) = &report.wrapper else { return ExitCode::SUCCESS };
     println!();
@@ -137,9 +141,6 @@ fn run(args: &Args) -> ExitCode {
     }
 
     println!("Bumping {}", style::bold(&report.catalog_path.display().to_string()));
-    if args.dry_run {
-        println!("{}", style::dim("Dry run: no changes will be written"))
-    }
 
     let current = |key: &str| report.versions.get(key).map_or("", String::as_str);
     let mut rows: Vec<(&str, &str, String)> = Vec::new();
