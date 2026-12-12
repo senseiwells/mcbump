@@ -5,7 +5,7 @@ use anyhow::{Result, Context};
 use serde::Deserialize;
 use toml_edit::{DocumentMut, Item, Value};
 use crate::errors::{AppError, UserError};
-use crate::libraries::{MINECRAFT_KEY, MINECRAFT_MODULE};
+use crate::libraries::{ARCADE_KEY, ARCADE_MODULE, JOYSTICK_PLUGIN_ID, MINECRAFT_KEY, MINECRAFT_MODULE};
 
 const VERSION_CATALOG: &str = "libs.versions.toml";
 const IGNORE_MARKER: &str = "mcbump:ignore";
@@ -130,11 +130,33 @@ pub fn find_catalog(dir: &Path) -> Result<VersionCatalogFile, AppError> {
     let document = content.parse::<DocumentMut>()
         .map_err(|e| UserError::InvalidFile(current.clone(), e.message().to_string()))?;
     catalog.pinned_versions = find_pinned_versions(&document);
+    add_implicit_libraries(&mut catalog);
     Ok(VersionCatalogFile {
         path: current,
         data: catalog,
         document,
     })
+}
+
+fn add_implicit_libraries(catalog: &mut VersionCatalog) {
+    if catalog.contains_plugin(JOYSTICK_PLUGIN_ID) && catalog.versions.contains_key(ARCADE_KEY) {
+        add_implicit_library(catalog, ARCADE_KEY, ARCADE_MODULE);
+    }
+}
+
+fn add_implicit_library(catalog: &mut VersionCatalog, key: &str, module: &str) {
+    let references = |version: &CatalogVersion| {
+        version.reference() == Some(key)
+    };
+    let is_used = catalog.libraries.values().any(|library| references(&library.version))
+        || catalog.plugins.values().any(|plugin| references(&plugin.version));
+    if is_used {
+        return
+    }
+    catalog.libraries.entry(key.to_string()).or_insert_with(|| Library {
+        module: module.to_string(),
+        version: CatalogVersion::Ref { reference: key.to_string() },
+    });
 }
 
 fn find_pinned_versions(document: &DocumentMut) -> HashSet<String> {

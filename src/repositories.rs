@@ -11,7 +11,7 @@ use serde::Deserialize;
 use crate::catalog::VersionCatalog;
 use crate::errors::AppError;
 use crate::fetcher::WebFetcher;
-use crate::libraries::{extract_library_minecraft_version, parse_library_version, LOADERS};
+use crate::libraries::{extract_library_minecraft_version, parse_library_version, FABRIC_LOOM_PLUGIN_ID, JOYSTICK_PLUGIN_ID, LOADERS};
 use crate::update::{MinecraftTarget, UpdateResult};
 use crate::utils::{find_blocks, strip_comments};
 
@@ -20,9 +20,6 @@ const GOOGLE_MAVEN: &str = "https://dl.google.com/dl/android/maven2/";
 const GRADLE_PLUGIN_MAVEN: &str = "https://plugins.gradle.org/m2/";
 const FABRIC_MAVEN: &str = "https://maven.fabricmc.net/";
 const CC_MAVEN: &str = "https://maven.casualchampionships.net/snapshots/";
-
-const FABRIC_LOOM_PLUGIN_ID: &str = "net.fabricmc.fabric-loom";
-const JOYSTICK_PLUGIN_ID: &str = "net.casualchampionships.joystick";
 
 static HTTP_REGEX: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"["'](https?://[^"'$]+)["']"#).unwrap());
 

@@ -10,9 +10,14 @@ pub const LOADERS: [&str; 4] = ["fabric", "neoforge", "forge", "quilt"];
 
 pub const MINECRAFT_KEY: &str = "minecraft";
 pub const KOTLIN_KEY: &str = "kotlin";
+pub const ARCADE_KEY: &str = "arcade";
 
 pub const MINECRAFT_MODULE: &str = "com.mojang:minecraft";
 pub const FABRIC_KOTLIN_MODULE: &str = "net.fabricmc:fabric-language-kotlin";
+pub const ARCADE_MODULE: &str = "net.casualchampionships:arcade";
+
+pub const FABRIC_LOOM_PLUGIN_ID: &str = "net.fabricmc.fabric-loom";
+pub const JOYSTICK_PLUGIN_ID: &str = "net.casualchampionships.joystick";
 
 pub fn extract_minecraft_version(raw: &str) -> Option<&str> {
     MINECRAFT_VERSION_REGEX.find(raw).map(|m| m.as_str())
