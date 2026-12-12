@@ -11,7 +11,7 @@ use serde::Deserialize;
 use crate::catalog::VersionCatalog;
 use crate::errors::AppError;
 use crate::fetcher::WebFetcher;
-use crate::libraries::{extract_library_minecraft_version, parse_library_version};
+use crate::libraries::{extract_library_minecraft_version, parse_library_version, LOADERS};
 use crate::update::{MinecraftTarget, UpdateResult};
 use crate::utils::{find_blocks, strip_comments};
 
@@ -23,8 +23,6 @@ const CC_MAVEN: &str = "https://maven.casualchampionships.net/snapshots/";
 
 const FABRIC_LOOM_PLUGIN_ID: &str = "net.fabricmc.fabric-loom";
 const JOYSTICK_PLUGIN_ID: &str = "net.casualchampionships.joystick";
-
-const LOADERS: [&str; 4] = ["fabric", "neoforge", "forge", "quilt"];
 
 static HTTP_REGEX: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"["'](https?://[^"'$]+)["']"#).unwrap());
 

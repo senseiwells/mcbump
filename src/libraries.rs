@@ -6,6 +6,8 @@ const MINECRAFT_VERSION_REGEX: LazyLock<Regex> = LazyLock::new(|| {
     return Regex::new(r#"(\d+\.\d+)(\.\d+)?(?:-(pre|rc|snapshot)-?(\d+))?"#).unwrap()
 });
 
+pub const LOADERS: [&str; 4] = ["fabric", "neoforge", "forge", "quilt"];
+
 pub const MINECRAFT_KEY: &str = "minecraft";
 pub const KOTLIN_KEY: &str = "kotlin";
 
@@ -50,10 +52,16 @@ pub fn extract_library_minecraft_version(
 pub fn parse_library_version(module: &str, raw_version: &str) -> Option<Version> {
     // More edge cases :)
     if module == "maven.modrinth:simple-voice-chat" {
-        if !raw_version.starts_with("fabric-") {
-            return None
-        }
-        return lenient_semver::parse(&raw_version.replace("fabric-", "")).ok()
+        let (loader, version) = raw_version.split_once('-')?;
+        let separator = if version.contains('+') { '-' } else { '+' };
+        return lenient_semver::parse(&format!("{version}{separator}{loader}")).ok()
+    }
+    if module == "maven.modrinth:lithium" {
+        let (minecraft, version) = raw_version.strip_prefix("mc")?.split_once('-')?;
+        let (version, loader) = version.rsplit_once('-')
+            .filter(|(_, loader)| LOADERS.contains(loader))
+            .unwrap_or((version, "fabric"));
+        return lenient_semver::parse(&format!("{version}+{minecraft}-{loader}")).ok()
     }
 
     lenient_semver::parse(raw_version).ok()
